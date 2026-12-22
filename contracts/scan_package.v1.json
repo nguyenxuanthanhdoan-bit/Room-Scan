@@ -1,0 +1,243 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ScanPackageV1",
+  "description": "Standardized input contract for RoomScan AI spatial reconstruction engine",
+  "type": "object",
+  "required": [
+    "version",
+    "scan_id",
+    "created_at",
+    "profile",
+    "source",
+    "capabilities",
+    "coordinate_system",
+    "units",
+    "depth_specification",
+    "synchronization",
+    "frames"
+  ],
+  "properties": {
+    "version": {
+      "type": "string",
+      "enum": ["1.0.0", "1.0"]
+    },
+    "scan_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_\\-]+$"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "profile": {
+      "type": "string",
+      "enum": ["synchronized_rgbd_pose_v1", "app_recorder_video_pose_v1"]
+    },
+    "source": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["real_device", "dataset_adapter", "synthetic_generator"]
+        },
+        "device": {
+          "type": "object",
+          "properties": {
+            "make": { "type": "string" },
+            "model": { "type": "string" },
+            "os": { "type": "string" },
+            "source": { "type": "string" },
+            "app_version": { "type": "string" }
+          }
+        },
+        "synthetic_provenance": {
+          "type": "object",
+          "required": ["generator", "is_synthetic"],
+          "properties": {
+            "generator": { "type": "string" },
+            "purpose": { "type": "string" },
+            "is_synthetic": { "type": "boolean" }
+          }
+        },
+        "dataset_provenance": {
+          "type": "object",
+          "required": ["dataset_name", "scene_id", "reference_mesh_used_as_input"],
+          "properties": {
+            "dataset_name": { "type": "string" },
+            "scene_id": { "type": "string" },
+            "split": { "type": "string", "enum": ["Training", "Validation", "Test", "Unknown"] },
+            "sensor_hardware": { "type": "string" },
+            "reference_mesh_used_as_input": { "type": "boolean" },
+            "notes": { "type": "string" }
+          }
+        }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": ["has_rgb", "has_depth", "has_pose", "has_imu", "has_video"],
+      "properties": {
+        "has_rgb": { "type": "boolean" },
+        "has_depth": { "type": "boolean" },
+        "has_pose": { "type": "boolean" },
+        "has_imu": { "type": "boolean" },
+        "has_video": { "type": "boolean" }
+      }
+    },
+    "coordinate_system": {
+      "type": "object",
+      "required": ["world_frame", "camera_frame", "pose_convention"],
+      "properties": {
+        "world_frame": { "type": "string" },
+        "camera_frame": { "type": "string" },
+        "pose_convention": { "type": "string" }
+      }
+    },
+    "units": {
+      "type": "object",
+      "required": ["spatial_coordinates", "depth_values", "timestamps"],
+      "properties": {
+        "spatial_coordinates": { "type": "string", "enum": ["meters"] },
+        "depth_values": { "type": "string", "enum": ["millimeters"] },
+        "timestamps": { "type": "string", "enum": ["seconds"] }
+      }
+    },
+    "synchronization": {
+      "type": "object",
+      "required": ["clock_type", "max_allowed_timestamp_diff_sec"],
+      "properties": {
+        "clock_type": { "type": "string" },
+        "max_allowed_timestamp_diff_sec": { "type": "number", "minimum": 0.0 }
+      }
+    },
+    "depth_specification": {
+      "type": "object",
+      "required": [
+        "depth_type",
+        "depth_format",
+        "depth_scale",
+        "invalid_depth_value",
+        "min_valid_depth_m",
+        "max_valid_depth_m",
+        "depth_registration"
+      ],
+      "properties": {
+        "depth_type": { "type": "string", "enum": ["axial_z", "radial_range"] },
+        "depth_format": { "type": "string", "enum": ["uint16_mm", "float32_m"] },
+        "depth_scale": { "type": "number", "enum": [1000.0] },
+        "invalid_depth_value": { "type": "number", "enum": [0, 0.0] },
+        "min_valid_depth_m": { "type": "number", "exclusiveMinimum": 0.0 },
+        "max_valid_depth_m": { "type": "number", "exclusiveMinimum": 0.0 },
+        "depth_registration": { "type": "string", "enum": ["aligned_to_rgb", "unaligned_requires_extrinsic"] }
+      }
+    },
+    "video": {
+      "type": "object",
+      "properties": {
+        "video_path": { "type": "string" },
+        "codec": { "type": "string" },
+        "duration_sec": { "type": "number" },
+        "fps": { "type": "number" }
+      }
+    },
+    "metadata": {
+      "type": "object"
+    },
+    "frames": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["frame_id", "timestamp", "intrinsics"],
+        "properties": {
+          "frame_id": { "type": "string" },
+          "timestamp": { "type": "number" },
+          "rgb_path": {
+            "type": "string",
+            "pattern": "^(?!\\.\\./)(?!/)[a-zA-Z0-9_\\-./]+\\.[a-zA-Z0-9]+$"
+          },
+          "depth_path": {
+            "type": "string",
+            "pattern": "^(?!\\.\\./)(?!/)[a-zA-Z0-9_\\-./]+\\.[a-zA-Z0-9]+$"
+          },
+          "sensor_sync": {
+            "type": "object",
+            "required": [
+              "depth_delta_sec",
+              "pose_delta_sec",
+              "intrinsics_delta_sec",
+              "max_delta_sec"
+            ],
+            "properties": {
+              "depth_timestamp": { "type": "number" },
+              "depth_delta_sec": { "type": "number", "minimum": 0.0 },
+              "pose_timestamp": { "type": "number" },
+              "pose_delta_sec": { "type": "number", "minimum": 0.0 },
+              "intrinsics_delta_sec": { "type": "number", "minimum": 0.0 },
+              "max_delta_sec": { "type": "number", "minimum": 0.0 }
+            }
+          },
+          "intrinsics": {
+            "type": "object",
+            "required": ["width", "height", "fx", "fy", "cx", "cy"],
+            "properties": {
+              "width": { "type": "integer", "minimum": 1 },
+              "height": { "type": "integer", "minimum": 1 },
+              "fx": { "type": "number", "exclusiveMinimum": 0 },
+              "fy": { "type": "number", "exclusiveMinimum": 0 },
+              "cx": { "type": "number", "exclusiveMinimum": 0 },
+              "cy": { "type": "number", "exclusiveMinimum": 0 }
+            }
+          },
+          "pose_c2w": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": { "type": "number" }
+            }
+          },
+          "tracking_quality": {
+            "type": "string",
+            "enum": ["normal", "limited", "lost"]
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "profile": { "const": "synchronized_rgbd_pose_v1" },
+          "capabilities": {
+            "properties": {
+              "has_depth": { "const": true },
+              "has_pose": { "const": true }
+            },
+            "required": ["has_depth", "has_pose"]
+          }
+        },
+        "required": ["profile", "capabilities"]
+      },
+      "then": {
+        "properties": {
+          "frames": {
+            "items": {
+              "required": [
+                "frame_id",
+                "timestamp",
+                "intrinsics",
+                "depth_path",
+                "pose_c2w",
+                "sensor_sync"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

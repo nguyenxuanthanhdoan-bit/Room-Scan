@@ -1,0 +1,8 @@
+{
+  "41069043": [
+    {"id": "main_room", "name": "Phòng chính", "config": "../outputs/T006/runs/41069043/roi_main_room_config.json"}
+  ],
+  "41069042": [
+    {"id": "bedroom", "name": "Phòng ngủ", "config": "../outputs/T006/runs/41069042/roi_bedroom_config.json"}
+  ]
+}

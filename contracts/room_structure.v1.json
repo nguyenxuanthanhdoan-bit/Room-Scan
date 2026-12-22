@@ -1,0 +1,351 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "RoomStructureV1",
+  "description": "Structured room geometry extraction contract for RoomScan AI (M3 baseline). Explicitly uses right-handed Z-up world coordinates with X/Y horizontal floor plane in meters.",
+  "type": "object",
+  "required": [
+    "version",
+    "scene_id",
+    "run_id",
+    "status",
+    "status_reason",
+    "scope_disclaimer",
+    "provenance",
+    "coordinate_system",
+    "roi",
+    "algorithm",
+    "floor",
+    "ceiling",
+    "walls",
+    "rejected_candidates",
+    "footprint",
+    "dimensions",
+    "manhattan_snapping",
+    "exports",
+    "diagnostics"
+  ],
+  "properties": {
+    "version": {
+      "type": "string",
+      "enum": ["1.0.0"]
+    },
+    "scene_id": { "type": "string" },
+    "run_id": { "type": "string" },
+    "status": {
+      "type": "string",
+      "enum": ["COMPLETE", "PARTIAL", "INSUFFICIENT_EVIDENCE"]
+    },
+    "status_reason": { "type": "string" },
+    "scope_disclaimer": { "type": "string" },
+    "provenance": {
+      "type": "object",
+      "required": ["package_dir", "scan_id", "source_type", "generated_at_utc"],
+      "properties": {
+        "package_dir": { "type": ["string", "null"] },
+        "scan_id": { "type": ["string", "null"] },
+        "source_type": { "type": "string" },
+        "mesh_manifest_path": { "type": ["string", "null"] },
+        "mesh_path": { "type": ["string", "null"] },
+        "generated_at_utc": { "type": "string" }
+      }
+    },
+    "coordinate_system": {
+      "type": "object",
+      "required": ["world_frame", "floor_plane_axes", "up_axis", "unit"],
+      "properties": {
+        "world_frame": { "type": "string", "enum": ["right_handed_z_up_gravity_aligned"] },
+        "floor_plane_axes": { "type": "string", "enum": ["X/Y"] },
+        "up_axis": { "type": "string", "enum": ["+Z"] },
+        "unit": { "type": "string", "enum": ["meters"] }
+      }
+    },
+    "roi": {
+      "type": "object",
+      "required": ["mode", "total_points_before_roi", "points_in_roi", "points_excluded"],
+      "properties": {
+        "mode": { "type": "string", "enum": ["full_scene", "axis_aligned_box", "frame_range"] },
+        "config": { "type": ["object", "null"] },
+        "total_points_before_roi": { "type": "integer", "minimum": 0 },
+        "points_in_roi": { "type": "integer", "minimum": 0 },
+        "points_excluded": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "algorithm": {
+      "type": "object",
+      "required": ["method", "seed", "parameters"],
+      "properties": {
+        "method": { "type": "string" },
+        "seed": { "type": "integer" },
+        "parameters": { "type": "object" }
+      }
+    },
+    "floor": { "$ref": "#/definitions/HorizontalSurfaceEvidence" },
+    "ceiling": { "$ref": "#/definitions/HorizontalSurfaceEvidence" },
+    "walls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "wall_id",
+          "plane_equation",
+          "normal_xy",
+          "normal_3d",
+          "support_points",
+          "residual_rmse_m",
+          "z_min_m",
+          "z_max_m",
+          "observed_segment_xy",
+          "observed_length_m"
+        ],
+        "properties": {
+          "wall_id": { "type": "string" },
+          "plane_equation": {
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "normal_xy": {
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "normal_3d": {
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "support_points": { "type": "integer", "minimum": 0 },
+          "residual_rmse_m": { "type": "number", "minimum": 0 },
+          "z_min_m": { "type": "number" },
+          "z_max_m": { "type": "number" },
+          "height_span_m": { "type": "number", "minimum": 0 },
+          "observed_segment_xy": {
+            "description": "Largest contiguous observed interval, or null without support. Use observed_intervals_xy for all support; the extent is not observed across holes.",
+            "type": ["array", "null"],
+            "items": {
+              "type": "array",
+              "items": { "type": "number" },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "observed_length_m": { "type": "number", "minimum": 0 },
+          "observed_intervals_xy": {
+            "type": "array",
+            "description": "Disjoint supported intervals after all merging and snapping. Holes between them are unknown.",
+            "items": {
+              "type": "array", "minItems": 2, "maxItems": 2,
+              "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}}
+            }
+          },
+          "extent_segment_xy": {
+            "type": "array", "minItems": 2, "maxItems": 2,
+            "description": "Envelope of wall evidence; may contain unobserved holes.",
+            "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}}
+          },
+          "extent_length_m": {"type": "number", "minimum": 0},
+          "vertical_coverage_ratio": { "type": ["number", "null"] },
+          "snapping": {
+            "type": "object",
+            "required": ["applied"],
+            "properties": {
+              "applied": { "type": "boolean" },
+              "pre_normal_xy": {
+                "type": "array",
+                "items": { "type": "number" },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "post_normal_xy": {
+                "type": "array",
+                "items": { "type": "number" },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "adjustment_deg": { "type": "number" }
+            }
+          }
+        }
+      }
+    },
+    "rejected_candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["candidate_id", "plane_equation", "normal", "centroid", "support_points", "residual_rmse_m", "rejected_reason"],
+        "properties": {
+          "candidate_id": { "type": "string" },
+          "plane_equation": {
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "normal": {
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "centroid": {
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "support_points": { "type": "integer", "minimum": 0 },
+          "residual_rmse_m": { "type": "number", "minimum": 0 },
+          "area_approx_m2": { "type": ["number", "null"] },
+          "classification_guess": { "type": "string" },
+          "rejected_reason": { "type": "string" }
+        }
+      }
+    },
+    "footprint": {
+      "type": "object",
+      "required": ["is_closed", "closure_status", "vertices_xy", "segments", "unknown_gaps", "is_valid_polygon", "self_intersections", "area_m2"],
+      "properties": {
+        "is_closed": { "type": "boolean" },
+        "closure_status": { "type": "string", "enum": ["CLOSED", "PARTIAL", "UNKNOWN"] },
+        "vertices_xy": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "segments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["segment_id", "kind", "start_xy", "end_xy", "length_m"],
+            "properties": {
+              "segment_id": { "type": "string" },
+              "kind": { "type": "string", "enum": ["observed_wall", "inferred_intersection", "unknown_gap"] },
+              "start_xy": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+              "end_xy": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+              "length_m": { "type": "number", "minimum": 0 },
+              "wall_id": { "type": ["string", "null"] },
+              "reason": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "unknown_gaps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["gap_id", "start_xy", "end_xy", "span_m", "reason"],
+            "properties": {
+              "gap_id": { "type": "string" },
+              "from_wall_id": { "type": ["string", "null"] },
+              "to_wall_id": { "type": ["string", "null"] },
+              "start_xy": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+              "end_xy": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+              "span_m": { "type": "number", "minimum": 0 },
+              "reason": { "type": "string" }
+            }
+          }
+        },
+        "is_valid_polygon": { "type": "boolean" },
+        "self_intersections": { "type": "integer", "minimum": 0 },
+        "area_m2": { "type": ["number", "null"] }
+      }
+    },
+    "dimensions": {
+      "type": "object",
+      "required": ["floor_elevation_z_m", "ceiling_elevation_z_m", "room_height_m", "footprint_area_m2", "room_volume_m3", "notes"],
+      "properties": {
+        "floor_elevation_z_m": { "type": ["number", "null"] },
+        "ceiling_elevation_z_m": { "type": ["number", "null"] },
+        "room_height_m": { "type": ["number", "null"] },
+        "footprint_area_m2": { "type": ["number", "null"] },
+        "room_volume_m3": { "type": ["number", "null"] },
+        "notes": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "manhattan_snapping": {
+      "type": "object",
+      "required": ["enabled", "dominant_axis_angle_deg", "snapped_wall_count", "max_adjustment_deg", "mean_adjustment_deg"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "dominant_axis_angle_deg": { "type": ["number", "null"] },
+        "snapped_wall_count": { "type": "integer", "minimum": 0 },
+        "max_adjustment_deg": { "type": ["number", "null"] },
+        "mean_adjustment_deg": { "type": ["number", "null"] }
+      }
+    },
+    "exports": {
+      "type": "object",
+      "required": ["room_shell_obj", "preview_png", "roi_overlay_png"],
+      "properties": {
+        "room_shell_obj": { "type": ["string", "null"] },
+        "preview_png": { "type": ["string", "null"] },
+        "roi_overlay_png": { "type": ["string", "null"] }
+      }
+    },
+    "diagnostics": {
+      "type": "object",
+      "required": ["errors", "warnings", "confidence_formula_notes"],
+      "properties": {
+        "errors": { "type": "array", "items": { "type": "string" } },
+        "warnings": { "type": "array", "items": { "type": "string" } },
+        "confidence_formula_notes": { "type": "string" }
+      }
+    }
+  },
+  "definitions": {
+    "HorizontalSurfaceEvidence": {
+      "type": "object",
+      "required": ["status", "plane_equation", "normal", "elevation_z_m", "support_points", "residual_rmse_m", "coverage_ratio", "observed_polygon_xy"],
+      "properties": {
+        "status": { "type": "string", "enum": ["observed", "unknown"] },
+        "plane_equation": {
+          "type": ["array", "null"],
+          "items": { "type": "number" },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "normal": {
+          "type": ["array", "null"],
+          "items": { "type": "number" },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "elevation_z_m": { "type": ["number", "null"] },
+        "support_points": { "type": "integer", "minimum": 0 },
+        "residual_rmse_m": { "type": ["number", "null"] },
+        "coverage_ratio": { "type": ["number", "null"] },
+        "observed_polygon_xy": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "rejection_notes": { "type": ["string", "null"] },
+        "boundary_context": {
+          "type": ["object", "null"],
+          "description": "Geometric wall contacts and contradictions used to accept a floor/ceiling; null if not evaluated.",
+          "required": ["accepted", "reason", "contact_candidate_ids", "contradicting_candidate_ids", "boundary_tolerance_m", "contact_xy_tolerance_m"],
+          "properties": {
+            "accepted": {"type": "boolean"},
+            "reason": {"type": ["string", "null"]},
+            "contact_candidate_ids": {"type": "array", "items": {"type": "string"}},
+            "contradicting_candidate_ids": {"type": "array", "items": {"type": "string"}},
+            "boundary_tolerance_m": {"type": "number", "exclusiveMinimum": 0},
+            "contact_xy_tolerance_m": {"type": "number", "exclusiveMinimum": 0}
+          }
+        }
+      }
+    }
+  }
+}

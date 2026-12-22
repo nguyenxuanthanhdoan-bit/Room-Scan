@@ -1,0 +1,59 @@
+.rooms {
+  margin:0 22px 14px;
+  display:flex;
+  align-items:center;
+  gap:18px;
+  padding:12px;
+  background:#f3f8f7;
+  border:1px solid #d7e6e4;
+  border-radius:12px;
+}
+.ar-tabs + .rooms {margin-top:14px}
+.rooms-hint {padding:10px 22px;font-size:13px;color:#556d75}
+.rooms svg {
+  width:140px;
+  height:112px;
+  border-radius:8px;
+  background:white;
+  border:1px solid #dbe9e7;
+}
+.rooms line,.rooms polygon {vector-effect:non-scaling-stroke}
+.rooms line {stroke:#567e7b;stroke-width:2;stroke-linecap:round;pointer-events:none}
+.rooms polygon {cursor:pointer;fill:#daebeb;stroke:#6f9995;stroke-width:1.5}
+.rooms polygon.selected {fill:#7acbbb;stroke:#086859}
+.rooms polygon:hover {fill:#a3d9d1}
+.rooms-body {flex:1;min-width:0}
+.rooms h3 {font-size:15px;color:#224c4c}
+.rooms-options,.room-files {display:flex;flex-wrap:wrap;gap:7px}
+.rooms-options {margin:8px 0;max-height:134px;overflow-y:auto}
+.rooms-options button {
+  padding:7px 11px;
+  border:1px solid #c5dbd8;
+  color:#285a56;
+  border-radius:8px;
+  font-weight:550;
+  background:white;
+  min-height:36px;
+  font-size:13px;
+  font-variant-numeric:tabular-nums;
+}
+.rooms .rooms-options button[aria-pressed=true] {background:#14695f;color:white;border-color:#14695f}
+.rooms .rooms-body p {font-size:13px;line-height:1.5;color:#506d6b}
+.rooms .rooms-body p[role=alert] {color:#a03429}
+.rooms .rooms-clean {display:flex;align-items:center;gap:7px;font-weight:550;font-size:13px;color:#215b56;margin:8px 0 4px;cursor:pointer}
+.rooms-clean input {width:16px;height:16px;margin:0;accent-color:#14695f}
+.room-files a {text-decoration:none;padding:9px 11px;color:#105e56;background:#eef7f5;font-weight:550;font-size:14px;border-radius:7px}
+.room-files a:hover {text-decoration:underline}
+.download-card .room-files {margin-top:18px;flex-direction:column}
+.download-card .room-files a {padding:13px}
+.ar-result>.room-files {padding:0 20px 16px}
+@media(max-width:1050px) {
+  .rooms {gap:12px;margin-inline:14px}
+  .rooms svg {width:100px;height:105px}
+}
+@media(max-width:600px) {
+  .rooms {padding:10px;margin-inline:10px}
+  .rooms svg {width:88px;height:118px}
+  .rooms-options button {font-size:12px;padding:5px 7px}
+  .rooms .rooms-body p {font-size:12px}
+}

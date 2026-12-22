@@ -7,6 +7,7 @@ __pycache__/
 env/
 venv/
 .venv/
+.venv*/
 build/
 develop-eggs/
 dist/
@@ -44,6 +45,7 @@ Thumbs.db
 *.swo
 
 # Local runtime data & scans
+outputs/
 data/
 *.mp4
 *.mov
@@ -65,3 +67,5 @@ node_modules/
 .flutter-plugins
 .flutter-plugins-dependencies
 .dart_tool/
+.build/
+xcuserdata/

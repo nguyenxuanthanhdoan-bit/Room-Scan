@@ -1,45 +1,36 @@
-# 🏗️ RoomScan AI
+# RoomScan
 
-> **Nền tảng Số hoá Không gian & Hỗ trợ Chốt Hợp đồng Nội thất (Sales Enablement & Pre-sales 3D Staging)**  
-> Biến căn phòng thực tế thành mô hình 3D trong 2 phút, trực quan hoá thành phẩm từ kho dữ liệu riêng của xưởng để khách hàng xem trước và chốt cọc ngay tại hiện trường.
+Web local tích hợp RoomScan với AutoRoDe. Từ gói ảnh có thông số camera và pose, web dựng mesh, trích cấu trúc, nhận diện đồ đạc và cho sửa mặt bằng trước khi chuyển sang FormaCAD.
 
----
+## Chạy demo
 
-## 🎯 Định Vị & Mục Tiêu Cốt Lõi
+Từ thư mục `RoomScan/`, sau khi chuẩn bị môi trường và build giao diện theo [hướng dẫn local](docs/local_demo.md):
 
-RoomScan AI **sinh ra không phải để thay thế hoàn toàn thước đo laser hay quy trình đo tay truyền thống** ở khâu sản xuất lắp ráp (vốn đòi hỏi dung sai khắt khe từng milimet). 
-
-Mục tiêu số 1 của RoomScan AI là **giải quyết bài toán Chốt hợp đồng & Tiết kiệm thời gian ở khâu Khảo sát ban đầu (Pre-sales)**:
-
-1. **Quét phòng 2 phút bằng điện thoại:** Dựng nhanh bản sao số (Metric Digital Twin) với kích thước và mặt bằng 2D/3D sơ bộ của căn phòng.
-2. **Kho Cơ sở Dữ liệu Riêng cho Từng Xưởng (Custom Workshop Catalog):** 
-   - Mỗi xưởng mộc / công ty kiến trúc sở hữu một kho dữ liệu sản phẩm riêng biệt (thư viện module nội thất, mẫu tủ áo, tủ bếp, bàn ghế, mã ván An Cường/Ba Thanh, và chính sách đơn giá thi công của chính họ).
-   - Đảm bảo **100% đồ đạc hiển thị là đồ thật xưởng tự sản xuất được**, không dùng AI vẽ ảo.
-3. **Trực quan hoá thành phẩm tại hiện trường để chốt cọc:** 
-   - Khách hàng không cần đọc bản vẽ 2D khô khan. KTS kéo-thả đồ từ catalog của xưởng vào căn phòng thực tế của khách hàng $\rightarrow$ Khách nhìn thấy trước ngôi nhà tương lai của mình.
-   - Xuất ngay bảng báo giá sơ bộ khớp với đơn giá xưởng để khách an tâm xuống tiền đặt cọc thiết kế/thi công.
-4. **Cầu nối dẫn vào SketchUp:** Xuất file 3D vỏ phòng sạch sẽ (`.obj`, `.dxf`, `.skp`) để KTS mở máy tính lên chau chuốt chi tiết mà không phải tốn 1-2 tiếng dựng lại xác nhà thô.
-
----
-
-## 🏛️ Kiến Trúc Hệ Thống (Monorepo)
-
-```text
-RoomScan/
-├── contracts/          # Bản hợp đồng dữ liệu chuẩn hóa (JSON Schemas) dùng chung cho cả team
-├── engine/             # Lõi AI & Xử lý Hình học 3D (Depth Anything V2, Open3D RANSAC, 90° Snapping)
-├── benchmarks/         # Bộ kiểm nghiệm thực tế đo sai số với thước laser (Ground Truth)
-├── backend/            # FastAPI, Quản lý kho dữ liệu xưởng (Catalog DB), Hàng đợi GPU Worker
-├── mobile/             # Flutter App: Quay video hướng dẫn, 3D Viewer & Kéo-thả nội thất tại hiện trường
-├── web/                # React + Three.js: Dashboard quản lý dự án & Kho vật liệu xưởng trên Desktop
-└── docs/               # Tài liệu kỹ thuật, kiến trúc và thuyết minh SCIC
+```sh
+./scripts/start_demo.sh
 ```
 
----
+Mở [AutoRoDe](http://127.0.0.1:8000). Chọn **iPhone** và ZIP của RoomScanRecorder hoặc **Mẫu**, rồi **Dựng & nhận diện**. Chọn **Sửa mặt bằng**, kiểm tra số đo và bấm **Sang thiết kế AI**. [LiDAR & PLY](http://127.0.0.1:8000/?view=rgbd) mở giao diện T007 cũ.
 
-## 🚀 Điểm Nhấn Công Nghệ (Engine)
+Nhánh không LiDAR dùng ZIP RGB + Pose 640 × 480, ước lượng độ sâu bằng stereo trên Mac hoặc nhập kết quả MapAnything từ Colab. Web chưa hỗ trợ MP4/MOV thuần. Bản tích hợp cần checkout AutoRoDe cùng cấp theo [hướng dẫn local](docs/local_demo.md). Khi thiếu môi trường AutoRoDe, script mặc định chỉ mở T007.
 
-- **Monocular Metric Depth:** Ứng dụng mô hình Vision Transformer (Depth Anything V2) để suy luận độ sâu không gian từ camera điện thoại thông thường (không bắt buộc LiDAR).
-- **RANSAC Plane Extraction:** Thuật toán phân cụm điểm không gian với Open3D để bóc tách mặt sàn, trần và các diện tường chính, loại bỏ nhiễu đồ đạc bừa bộn.
-- **Manhattan World Alignment:** Nắn phẳng các bức tường về góc vuông $90^\circ$ và tính toán giao tuyến khép kín đa giác phòng.
-- **Parametric CAD Exporter:** Tạo khối 3D solid chuẩn kích thước xuất thẳng sang SketchUp / AutoCAD.
+## Phạm vi kết quả
+
+- Mesh tái dựng của toàn bộ lượt quét: PLY có màu, đúng world Z-up và đơn vị mét.
+- Cấu trúc trong vùng đã chọn: sàn/tường/trần, footprint, diện tích/chiều cao/thể tích khi đủ bằng chứng; JSON và OBJ nếu có.
+- `PARTIAL` hoặc `INSUFFICIENT_EVIDENCE` vẫn là kết quả xử lý hợp lệ. Số đo chưa xác định được giữ là chưa đủ dữ liệu.
+- ROI áp dụng cho trích xuất cấu trúc, không cắt mesh toàn bộ lượt quét. Kết quả sơ bộ chưa chứng minh dung sai đo phòng độc lập hoặc recorder iOS đã chạy trên thiết bị thật.
+
+## Thư mục
+
+| Thư mục | Nội dung |
+|---|---|
+| `engine/` | Runner dùng chung CLI/API, validator, TSDF và geometry |
+| `backend/` | FastAPI, một worker local, metadata/job/artifact trên đĩa |
+| `web/` | React/Three.js viewer local |
+| `contracts/` | Schema gói quét và cấu trúc phòng |
+| `mobile/ios-recorder/` | Recorder ARKit hỗ trợ chế độ RGB + Pose trên iPhone không LiDAR |
+| `outputs/T009/studio/` | Lượt quét và kết quả của web tích hợp, chỉ lưu cục bộ |
+| `outputs/T007/` | Bằng chứng chạy, test và output job mới |
+
+Hướng dẫn chi tiết: [demo local](docs/local_demo.md), [scan package](docs/scan_package_v1.md), [cấu trúc phòng](docs/room_structure_v1.md). Trạng thái điều phối và nghiệm thu nằm trong `../coordination/`; pitch cũ không tự trở thành yêu cầu triển khai nội thất, catalog, báo giá hoặc CAD sản xuất.

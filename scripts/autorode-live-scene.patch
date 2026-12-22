@@ -1,0 +1,35 @@
+diff --git a/handoff_hung/engine/scene_json/build_scene.py b/handoff_hung/engine/scene_json/build_scene.py
+index bc8c5c6..f74c2a5 100644
+--- a/handoff_hung/engine/scene_json/build_scene.py
++++ b/handoff_hung/engine/scene_json/build_scene.py
+@@ -470,8 +470,12 @@ def mm(v):
+     return int(round(v * 1000))
+ 
+ 
+-def build(scene_id, out_dir):
+-    scene = Scene(scene_id)
++def build(scene_id, out_dir, *, scene=None):
++    """Accept a live RoomScan reconstruction or resolve a packaged benchmark."""
++    if scene is None:
++        scene = Scene(scene_id)
++    if scene.id != scene_id:
++        raise ValueError("Mismatched scene")
+     frame = RoomFrame(scene)
+     det = read_json(Path(out_dir) / scene_id / "detections_2d.json")
+     walls = [Wall(w, frame) for w in scene.structure["walls"]]
+@@ -570,12 +574,12 @@ def build(scene_id, out_dir):
+                                    rotation_deg=0.0))
+         obstacles_extra.append(dict(id=f"structure_{i}", note="not floor: notch of an L-shaped footprint", area_m2=round(v["area"], 2)))
+ 
+-    scene_json = dict(scene=dict(id="_".join(SCENES[scene_id]["sample"].split("_")[:3]),
+-                                 title=SCENES[scene_id]["title"], width_mm=mm(frame.size[0]), depth_mm=mm(frame.size[1]),
++    scene_json = dict(scene=dict(id=scene.cfg.get("id") or "_".join(scene.cfg["sample"].split("_")[:3]),
++                                 title=scene.cfg["title"], width_mm=mm(frame.size[0]), depth_mm=mm(frame.size[1]),
+                                  height_mm=mm(room_top), openings=openings_json, obstacles=obstacles_json),
+                       layout=dict(placements=[]))
+     extra = dict(
+-        scene_id=scene_id, room_structure=f"outputs/T006/runs/{scene_id}/{SCENES[scene_id]['structure']}/room_structure.json",
++        scene_id=scene_id, room_structure=scene.cfg.get("structure_path") or f"outputs/T006/runs/{scene_id}/{scene.cfg['structure']}/room_structure.json",
+         room_structure_status=scene.structure["status"], detections=f"detections_2d.json ({det['model']}, {det['n_frames']} frames)",
+         second_look=None if verify is None else f"openings_verify.json ({len(verify['checks'])} boxes checked, {len(verify['doorways'])} extra door boxes)",
+         room_frame=dict(rotation_deg=round(math.degrees(frame.theta), 3), origin_world_after_rotation_m=[round(v, 4) for v in frame.origin],

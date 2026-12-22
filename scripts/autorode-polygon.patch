@@ -1,0 +1,412 @@
+diff --git a/formacad/app/activity_simulation.py b/formacad/app/activity_simulation.py
+index e0131e3..87c48f0 100644
+--- a/formacad/app/activity_simulation.py
++++ b/formacad/app/activity_simulation.py
+@@ -5,7 +5,7 @@ verified from real product geometry before fabrication. It simulates a person
+ using a desk / an open wardrobe as temporary obstacles to other access routes.
+ """
+ from collections import deque
+-from shapely.geometry import box
++from shapely.geometry import box, Point
+ from .functional import cabinet_motion, cells_in_bounds, rectangle_distance
+ 
+ OPERATION_MODES = dict.fromkeys(('armchair','bench','ottoman','stool'), 'seat_in_use')
+@@ -87,6 +87,7 @@ def route_width_diagnostics(scene, routes, footprints, cfg):
+     """
+     preferred=cfg.get('preferred_walkway_mm',750)
+     bounds = [g.bounds for g in footprints]
++    perimeter = scene.floor_shape().boundary if scene.footprint_mm else None
+     values=[]
+     for route in routes:
+         path=route.get('points',[])
+@@ -95,6 +96,8 @@ def route_width_diagnostics(scene, routes, footprints, cfg):
+         widths=[]
+         for x,y in samples:
+             d=min(x,y,scene.width_mm-x,scene.depth_mm-y)
++            if perimeter is not None:
++                d=perimeter.distance(Point(x,y))
+             for footprint in bounds:d=min(d,rectangle_distance(footprint,x,y))
+             widths.append(2*d)
+         if widths:
+diff --git a/formacad/app/cad.py b/formacad/app/cad.py
+index 7167cb7..e3e622d 100644
+--- a/formacad/app/cad.py
++++ b/formacad/app/cad.py
+@@ -24,8 +24,10 @@ def export_dxf(scene:Scene,layout:Layout):
+     for name,color in [('ROOM',7),('DOOR',1),('WINDOW',5),('FURNITURE',3),('OBSTACLE',8),('LABELS',8)]:
+         doc.layers.new(name,dxfattribs={'color':color})
+     ms=doc.modelspace()
+-    room=ms.add_lwpolyline([(0,0),(scene.width_mm,0),(scene.width_mm,scene.depth_mm),(0,scene.depth_mm)],close=True,dxfattribs={'layer':'ROOM'})
++    room=ms.add_lwpolyline(scene.footprint_mm or [(0,0),(scene.width_mm,0),(scene.width_mm,scene.depth_mm),(0,scene.depth_mm)],close=True,dxfattribs={'layer':'ROOM'})
+     room_meta={'kind':'room','height_mm':scene.height_mm,'title':scene.title,'access_profile':scene.access_profile}
++    if scene.footprint_mm:
++        room_meta['polygon']=True
+     room_tags=[(1000,json.dumps(room_meta,ensure_ascii=False))]
+     for rule in layout.spatial_requirements:
+         room_tags.append((1000,json.dumps({'spatial_requirement':rule.model_dump(exclude_none=True)},
+@@ -39,7 +41,8 @@ def export_dxf(scene:Scene,layout:Layout):
+         x0,y0,x1,y1=obstacle.bounds
+         entity=ms.add_lwpolyline([(x0,y0),(x1,y0),(x1,y1),(x0,y1)],
+                                  close=True,dxfattribs={'layer':'OBSTACLE'})
+-        entity.set_xdata(APPID,[(1000,json.dumps({'id':obstacle.id},ensure_ascii=False))])
++        entity.set_xdata(APPID,[(1000,json.dumps({'id':obstacle.id},ensure_ascii=False)),
++                                (1000, json.dumps(obstacle.model_dump(include={'height_mm','elevation_mm','kind'}),ensure_ascii=False))])
+     furniture=lookup()
+     for p in layout.placements:
+         if p.asset_id not in furniture:continue
+@@ -83,6 +86,9 @@ def parse_dxf(blob:bytes):
+     for e in ms.query('LWPOLYLINE'):
+         if e.dxf.layer.upper() not in ('ROOM','WALLS','BOUNDARY'):continue
+         bounds=rectangular_entity(e)
++        if e.closed and _metadata(e).get('polygon') and 3 <= len(e) <= 256:
++            xs,ys=zip(*e.get_points('xy'))
++            bounds=(min(xs),min(ys),max(xs),max(ys))
+         if bounds:
+             room_polys.append((e,bounds))
+     if not room_polys:
+@@ -92,6 +98,7 @@ def parse_dxf(blob:bytes):
+     extra=_metadata(entity)
+     rmeta=extra if extra.get('kind')=='room' else {}
+     scene=Scene(width_mm=w,depth_mm=d,height_mm=rmeta.get('height_mm',2800),title=rmeta.get('title','Phòng nhập từ DXF'),
++                footprint_mm=[(round(x-x0),round(y-y0)) for x,y in entity.get_points('xy')] if rmeta.get('polygon') else None,
+                 access_profile=rmeta.get('access_profile','standard_demo'))
+     openings=[]
+     for i,line in enumerate(ms.query('LINE')):
+@@ -124,7 +131,9 @@ def parse_dxf(blob:bytes):
+             if bounds is None:
+                 raise ValueError('Vật cản DXF phải là hình chữ nhật khép kín trên layer OBSTACLE.')
+             a,b,c,d=bounds
+-            obstacles.append(FixedObstacle(id=_metadata(e).get('id',f'obstacle_{i+1}'),
++            data=_metadata(e)
++            obstacles.append(FixedObstacle(id=data.get('id',f'obstacle_{i+1}'),
++                kind=data.get('kind'),height_mm=data.get('height_mm'),elevation_mm=data.get('elevation_mm',0),
+                 x_mm=round(a-x0),y_mm=round(b-y0),width_mm=round(c-x0)-round(a-x0),depth_mm=round(d-y0)-round(b-y0)))
+         if layer!='FURNITURE':continue
+         m=_metadata(e)
+diff --git a/formacad/app/functional.py b/formacad/app/functional.py
+index 0c291fe..c1a7651 100644
+--- a/formacad/app/functional.py
++++ b/formacad/app/functional.py
+@@ -135,7 +135,7 @@ def access_cells(footprint, usable_zones, near_radius, step):
+ 
+ def evaluate_functional(scene, layout, furniture, geom_errors=None, *, spatial_checks=()):
+     cfg=profile(scene.access_profile)
+-    room=box(0,0,scene.width_mm,scene.depth_mm)
++    room=scene.floor_shape()
+     footprints={p.id:placement_rect(p,furniture) for p in layout.placements if p.asset_id in furniture}
+     obstacles={o.id:box(*o.bounds) for o in scene.obstacles}
+     hard=[];soft=[];issues=[];zones=[]
+@@ -216,6 +216,8 @@ def evaluate_functional(scene, layout, furniture, geom_errors=None, *, spatial_c
+         within_x=(xs>=clearance)&(xs<=scene.width_mm-clearance)
+         within_y=(ys>=clearance)&(ys<=scene.depth_mm-clearance)
+         available=within_x[:,None]&within_y[None,:]
++        if scene.footprint_mm:
++            available &= intersects_xy(room.buffer(-clearance),xs[:,None],ys[None,:])
+         if filled and not filled.is_empty:
+             buffered=filled.buffer(clearance,join_style=2)
+             available &= ~intersects_xy(buffered,xs[:,None],ys[None,:])
+diff --git a/formacad/app/geometry.py b/formacad/app/geometry.py
+index 11da961..ef1e290 100644
+--- a/formacad/app/geometry.py
++++ b/formacad/app/geometry.py
+@@ -1,6 +1,6 @@
+ """Geometry + functional constraints with bounded beam search, millimetre units.
+ 
+-Rectangular floorplans and cardinal rotations only; no proof of global optimum.
++Polygonal floorplans with cardinal furniture rotations; no proof of global optimum.
+ LLM is never responsible for approving a geometric/functional claim.
+ """
+ import math
+@@ -29,6 +29,12 @@ def door_zone(scene,o):
+     # Approximate *actual quarter-disc* swept by a 90° inward door,
+     # honoring hinge=start/end on any wall. Approximate, NOT code compliance.
+     t,w=o.offset_mm,o.width_mm
++    if o.hinge=='none':
++        # Open passage: keep the threshold clear. The circulation test
++        # separately checks whether a person can enter and move inside.
++        x,y=scene.width_mm,scene.depth_mm
++        return box(*{'south':(t,0,t+w,100), 'north':(t,y-100,t+w,y),
++                     'west':(0,t,100,t+w), 'east':(x-100,t,x,t+w)}[o.wall])
+     hinge=t if o.hinge=='start' else t+w
+     if o.wall in ('south','north'):
+         hy=0 if o.wall=='south' else scene.depth_mm
+@@ -110,7 +116,7 @@ def front_zone(p,furniture,dist=0):
+     return box(p.x_mm-a,p.y_mm,p.x_mm,p.y_mm+d)
+ 
+ def validate(scene:Scene,layout:Layout):
+-    furniture=lookup();room=box(0,0,scene.width_mm,scene.depth_mm)
++    furniture=lookup();room=scene.floor_shape()
+     errors=[];warnings=[];issues=[];used=set();available=[]
+     invalid_placements=set()
+     door_sweeps={o.id:door_zone(scene,o) for o in scene.openings if o.kind=='door'}
+@@ -170,7 +176,7 @@ def validate(scene:Scene,layout:Layout):
+     result={'valid':not errors,'geometry_valid':not errors,'geometry_errors':errors.copy(),
+             'errors':errors,'warnings':warnings,'items_checked':len(layout.placements),
+             'geometry_invalid_placement_ids':sorted(invalid_placements),
+-            'area_m2':round(scene.width_mm*scene.depth_mm/1e6,2)}
++            'area_m2':round(room.area/1e6,2)}
+     if any(p.asset_id not in furniture for p in layout.placements):
+         result.update(functional_valid=False,design_ready=False,access={'reachable':False,'unreachable_items':[]},
+                       scores={'functional':0,'circulation':0,'preference':0,'overall':0},
+@@ -301,7 +307,7 @@ def _local_score(scene,p,f,hint,original,has_hint,wall_faces=None):
+     if f.category=='bed':
+         # Reward bed layouts with two usable long-side approaches when room permits.
+         setting=profile(scene.access_profile)
+-        room=box(0,0,scene.width_mm,scene.depth_mm)
++        room=scene.floor_shape()
+         side_count=sum(room.covers(g) for _,g,_ in activity_zones(p,f,setting))
+         score += (240 if side_count==1 else 1600 if side_count==0 else 0)
+         score += .06*min(wall_dist.values())
+@@ -500,7 +506,7 @@ def _positions(scene,p,f,hint,allow_rotation=True,*,wall_faces=()):
+     return variants
+ 
+ def _precheck(scene,p,g,items,placed_geom,furniture,door_geoms,setting):
+-    room=box(0,0,scene.width_mm,scene.depth_mm)
++    room=scene.floor_shape()
+     if not room.covers(g) or any(g.intersection(dz).area>1 for dz in door_geoms):return False
+     if any(g.intersection(other).area>1 for other in placed_geom):return False
+     own=activity_zones(p,furniture[p.asset_id],setting,include_redundant_motion=False)
+diff --git a/formacad/app/models.py b/formacad/app/models.py
+index a9a75c7..a1cd6c3 100644
+--- a/formacad/app/models.py
++++ b/formacad/app/models.py
+@@ -1,4 +1,6 @@
+ from typing import Literal
++from functools import lru_cache
++from shapely.geometry import Polygon, box
+ from pydantic import BaseModel, Field, model_validator
+ from .requirements import RequiredFurniture
+ from .spatial import SpatialRequirement
+@@ -13,11 +15,14 @@ class Opening(BaseModel):
+     width_mm: int = Field(gt=0)
+     sill_mm: int = Field(default=0, ge=0)
+     height_mm: int = Field(default=2100, gt=0)
+-    hinge: Literal['start', 'end'] = 'start'
++    hinge: Literal['start', 'end', 'none'] = 'start'
+ 
+ 
+ class FixedObstacle(BaseModel):
+     id: str = Field(min_length=1,max_length=64)
++    kind: str | None = Field(default=None,max_length=64)
++    height_mm: int | None = Field(default=None,ge=0,le=20000)
++    elevation_mm: int = Field(default=0,ge=0,le=20000)
+     x_mm: int = Field(ge=0)
+     y_mm: int = Field(ge=0)
+     width_mm: int = Field(gt=0)
+@@ -28,19 +33,33 @@ class FixedObstacle(BaseModel):
+         return self.x_mm,self.y_mm,self.x_mm+self.width_mm,self.y_mm+self.depth_mm
+ 
+ 
++@lru_cache(maxsize=128)
++def _floor(width, depth, outline):
++    return Polygon(outline) if outline else box(0, 0, width, depth)
++
++
+ class Scene(BaseModel):
+     id: str = 'room_demo'
+     title: str = 'Phòng ngủ mẫu'
+-    width_mm: int = Field(default=4200, ge=1800, le=20000)
+-    depth_mm: int = Field(default=3400, ge=1800, le=20000)
++    width_mm: int = Field(default=4200, ge=800, le=20000)
++    depth_mm: int = Field(default=3400, ge=800, le=20000)
++    footprint_mm: list[tuple[int, int]] | None = Field(default=None, min_length=3, max_length=256)
+     height_mm: int = Field(default=2800, ge=2000, le=6000)
+     openings: list[Opening] = Field(default_factory=list)
+     obstacles: list[FixedObstacle] = Field(default_factory=list,max_length=32)
+     version: int = 1
+     access_profile: Literal['standard_demo', 'wide_access'] = 'standard_demo'
+ 
++    def floor_shape(self):
++        return _floor(self.width_mm, self.depth_mm, tuple(self.footprint_mm or ()))
++
+     @model_validator(mode='after')
+     def validate_architecture(self):
++        if self.footprint_mm:
++            floor = self.floor_shape()
++            if (not floor.is_valid or floor.area < 250000 or
++                    floor.bounds != (0,0,self.width_mm,self.depth_mm)):
++                raise ValueError('Biên sàn không hợp lệ hoặc chưa khớp với kích thước phòng.')
+         for entities in (self.openings,self.obstacles):
+             if len({entity.id for entity in entities})!=len(entities):
+                 raise ValueError('Trùng ID trong danh sách cửa hoặc vật cản')
+diff --git a/formacad/app/planner.py b/formacad/app/planner.py
+index 19733d4..1fb694d 100644
+--- a/formacad/app/planner.py
++++ b/formacad/app/planner.py
+@@ -191,6 +191,7 @@ async def ollama_plan(scene, req, candidates, locked, feedback=None, *, deadline
+     arrangement=registry()['arrangement_guidance']
+     context={
+       'room':{'width_mm':scene.width_mm,'depth_mm':scene.depth_mm,'height_mm':scene.height_mm,
++              'footprint_mm':scene.footprint_mm,
+               'openings':[o.model_dump() for o in scene.openings],
+               'fixed_obstacles':[o.model_dump() for o in scene.obstacles],
+               'axes':'origin southwest on floor; X east; Y north; mm; position hints are footprint lower-left; rotations counterclockwise',
+diff --git a/formacad/app/spatial.py b/formacad/app/spatial.py
+index 94959bf..91bb0bc 100644
+--- a/formacad/app/spatial.py
++++ b/formacad/app/spatial.py
+@@ -72,6 +72,8 @@ def rear_wall_gap(bounds, category, rotation, walls):
+ 
+ 
+ def solid_wall_faces(scene, *, below_window_mm=None):
++    if scene.footprint_mm:
++        return polygon_supports(scene, below_window_mm)
+     lengths={'north':scene.width_mm,'south':scene.width_mm,
+              'east':scene.depth_mm,'west':scene.depth_mm}
+     positions={'north':scene.depth_mm,'south':0,'east':scene.width_mm,'west':0}
+@@ -87,6 +89,35 @@ def solid_wall_faces(scene, *, below_window_mm=None):
+     return faces
+ 
+ 
++def polygon_supports(scene, below_window_mm):
++    """Only actual axis-aligned wall spans can support a cardinal furniture back."""
++    points=list(scene.floor_shape().exterior.coords)
++    if not scene.floor_shape().exterior.is_ccw:
++        points.reverse()
++    faces=[]
++    for (x,y),(u,v) in zip(points,points[1:]):
++        if x==u:
++            side='east' if v>y else 'west'
++            at=x
++            lo,hi=sorted((y,v))
++            exterior=at==(scene.width_mm if side=='east' else 0)
++        elif y==v:
++            side='south' if u>x else 'north'
++            at=y
++            lo,hi=sorted((x,u))
++            exterior=at==(scene.depth_mm if side=='north' else 0)
++        else:
++            continue
++        cuts=sorted((o.offset_mm,o.offset_mm+o.width_mm) for o in scene.openings
++                    if exterior and o.wall==side and (below_window_mm is None or
++                    o.kind!='window' or o.sill_mm<below_window_mm))
++        for a,b in cuts+[(hi,hi)]:
++            if min(a,hi)>lo:
++                faces.append((side,SupportFace(OPPOSITE[side],at,lo,min(a,hi))))
++            lo=max(lo,b)
++    return faces
++
++
+ class SpatialRequirement(BaseModel):
+     subject_category: str
+     relation: Literal['near','away_from','against','faces','left_of','right_of','north_of','south_of']
+@@ -234,6 +265,8 @@ def architecture_targets(scene,rule):
+     if rule.target_type=='wall':
+         if rule.backing:
+             return [(wall,face) for wall,face in solid_wall_faces(scene) if rule.target in (None,wall)]
++        if scene.footprint_mm:
++            return [(wall,face.line) for wall,face in solid_wall_faces(scene) if rule.target in (None,wall)]
+         return [(wall,LineString(edge)) for wall,edge in edges.items() if rule.target in (None,wall)]
+     result=[]
+     for opening in scene.openings:
+diff --git a/formacad/web/app.js b/formacad/web/app.js
+index 930bc8a..d967825 100644
+--- a/formacad/web/app.js
++++ b/formacad/web/app.js
+@@ -190,7 +190,13 @@ function renderCanvas(){if(!scene||!layout)return;const svg=$('cadCanvas');svg.r
+  const g=svgEl('g',{},svg);
+  for(let x=0;x<=w;x+=250){lineSvg(g,x,0,x,h,{stroke:x%1000===0?'#dce5e6':'#ecf0f1','stroke-width':x%1000===0?9:5})}
+  for(let y=0;y<=h;y+=250){lineSvg(g,0,y,w,y,{stroke:y%1000===0?'#dce5e6':'#ecf0f1','stroke-width':y%1000===0?9:5})}
+- svgEl('rect',{x:0,y:0,width:w,height:h,fill:'none',stroke:'#3b5358','stroke-width':34},g);
++ if(scene.footprint_mm){
++  const points=scene.footprint_mm.map(([x,y])=>x+','+(h-y)).join(' ');
++  const clip=svgEl('clipPath',{id:'scan-floor'},svg);
++  svgEl('polygon',{points},clip);
++  g.setAttribute('clip-path','url(#scan-floor)');
++  svgEl('polygon',{points,fill:'none',stroke:'#3b5358','stroke-width':34},svg);
++ }else svgEl('rect',{x:0,y:0,width:w,height:h,fill:'none',stroke:'#3b5358','stroke-width':34},g);
+  for(const o of scene.obstacles||[]){
+   const y=h-o.y_mm-o.depth_mm;
+   svgEl('rect',{x:o.x_mm,y,width:o.width_mm,height:o.depth_mm,fill:'#a0acae',stroke:'#56656a','stroke-width':12},g);
+@@ -201,7 +207,7 @@ function renderCanvas(){if(!scene||!layout)return;const svg=$('cadCanvas');svg.r
+  for(let y=0;y<=h;y+=1000){lineSvg(g,-115,h-y,-80,h-y,{stroke:'#98aab0','stroke-width':8});textSvg(g,-200,h-y+38,`${(y/1000).toFixed(0)}`,{'text-anchor':'end','font-size':120,fill:'#8799a0'})}
+  for(const o of scene.openings){let x1,y1,x2,y2;if(o.wall==='south'){x1=o.offset_mm;y1=h;x2=x1+o.width_mm;y2=h}else if(o.wall==='north'){x1=o.offset_mm;y1=0;x2=x1+o.width_mm;y2=0}else if(o.wall==='west'){x1=0;y1=h-o.offset_mm;x2=0;y2=y1-o.width_mm}else{x1=w;y1=h-o.offset_mm;x2=w;y2=y1-o.width_mm}
+  lineSvg(g,x1,y1,x2,y2,{stroke:'#fff','stroke-width':50});lineSvg(g,x1,y1,x2,y2,{stroke:o.kind==='door'?'#b88560':'#65b1c6','stroke-width':29,'stroke-linecap':'round'});
+- if(o.kind==='door'){
++ if(o.kind==='door' && o.hinge!=='none'){
+   const b=o.offset_mm+(o.hinge==='end'?o.width_mm:0),rr=o.width_mm;
+   const hinge=(o.wall==='south')?[b,0]:(o.wall==='north')?[b,h]:(o.wall==='west')?[0,b]:[w,b];
+   const closed=(o.wall==='south'||o.wall==='north')?[(o.hinge==='end'?-rr:rr),0]:[0,(o.hinge==='end'?-rr:rr)];
+@@ -506,17 +512,20 @@ function renderIso(){if(!scene||!layout)return;const svg=$('isoCanvas');svg.repl
+  if(isoTurn===null)isoTurn=bestIsoTurn();
+  const w=scene.width_mm,d=scene.depth_mm,H=scene.height_mm;
+  const project=isoDepth.projector(w,d,isoTurn);
+- const pts=[[0,0],[w,0],[w,d],[0,d]].map(([x,y])=>project(x,y,0));
++ const ring=scene.footprint_mm || [[0,0],[w,0],[w,d],[0,d]];
++ const pts=ring.map(([x,y])=>project(x,y,0));
+  const corners=[];for(const x of [0,w])for(const y of [0,d])for(const z of [0,H])corners.push(project(x,y,z));
+  const xs=corners.map(q=>q[0]),ys=corners.map(q=>q[1]),minx=Math.min(...xs),maxx=Math.max(...xs),miny=Math.min(...ys),maxy=Math.max(...ys);const cx=(minx+maxx)/2,cy=(miny+maxy)/2;
+  const vw=(maxx-minx+600)/zoom,vh=(maxy-miny+600)/zoom;svg.setAttribute('viewBox',`${cx-vw/2} ${cy-vh/2} ${vw} ${vh}`);
+  $('rotateViewBtn').textContent='↻ '+isoDirections[isoTurn];
+  const floorStyle={fill:'#e9efed',stroke:'#b0c4bf','stroke-width':18};
+  polygon(svg,pts,floorStyle);
+- for(const wall of Object.keys(boxSides)){
+-  if(isoFrontWalls[isoTurn].includes(wall))continue;
+-  const length=wall==='north'||wall==='south'?w:d;
+-  polygon(svg,isoWallRect(wall,0,length,0,H).map(p=>project(...p)),{
++ const winding=Math.sign(ring.reduce((s,[x,y],i)=>s+x*ring[(i+1)%ring.length][1]-y*ring[(i+1)%ring.length][0],0));
++ const front=isoFrontWalls[isoTurn];
++ for(const [i,[x,y]] of ring.entries()){
++  const [a,b]=ring[(i+1)%ring.length];
++  if(winding*((b-y)*(front.includes('east')?1:-1)-(a-x)*(front.includes('north')?1:-1))>=0)continue;
++  polygon(svg,[[x,y,0],[a,b,0],[a,b,H],[x,y,H]].map(p=>project(...p)),{
+    fill:'#f3f6f3',stroke:'#bdc9c4','stroke-width':17});
+  }
+  const faces=[],labels=[];
+@@ -526,6 +535,14 @@ function renderIso(){if(!scene||!layout)return;const svg=$('isoCanvas');svg.repl
+  };
+  for(const o of scene.obstacles||[]){
+   const x=o.x_mm,y=o.y_mm,u=x+o.width_mm,v=y+o.depth_mm;
++  const base=o.elevation_mm||0,top=Math.min(H,base+(o.height_mm||0));
++  if(top>base){
++   const group=svgEl('g',{'data-obstacle-id':o.id},svg);
++   isoBox((points,attrs,marks)=>addFace(group,o.id,points,attrs,marks),
++     {x,y,w:o.width_mm,d:o.depth_mm,base,top,color:'#9dbbb7'},'#527774');
++   labels.push({point:[(x+u)/2,(y+v)/2,top],label:o.id,owner:o.id,fontSize:74});
++   continue;
++  }
+   polygon(svg,[[x,y],[u,y],[u,v],[x,v]].map(point=>project(...point,0)),
+     {fill:'#a0acae',stroke:'#56656a','stroke-width':15});
+  }
+@@ -599,7 +616,7 @@ function renderOpenings(){const parent=$('openingsList');parent.replaceChildren(
+  const sels=wrap.querySelectorAll('select'),ins=wrap.querySelectorAll('input');sels[0].value=o.kind;sels[1].value=o.wall;ins[0].value=o.offset_mm;ins[1].value=o.width_mm;ins[2].value=o.sill_mm;
+  const settings=document.createElement('div');settings.className='row';
+  const hinge=document.createElement('select');hinge.setAttribute('aria-label','Bản lề');
+- hinge.add(new Option('Bản lề đầu','start'));hinge.add(new Option('Bản lề cuối','end'));hinge.value=o.hinge||'start';hinge.disabled=o.kind!=='door';
++ hinge.add(new Option('Bản lề đầu','start'));hinge.add(new Option('Bản lề cuối','end'));hinge.add(new Option('Lối mở','none'));hinge.value=o.hinge||'start';hinge.disabled=o.kind!=='door';
+  const height=document.createElement('input');height.type='number';height.min='1';height.value=o.height_mm;height.setAttribute('aria-label','Chiều cao ô cửa (mm)');
+  settings.append(hinge,height);wrap.append(settings);ins[2].disabled=o.kind==='door';
+  function onChange(){
+@@ -849,14 +866,15 @@ async function generatePlan(){
+ async function download(url,filename){setBusy(true);try{const r=await fetch('/api'+url);if(!r.ok){const data=await r.json();throw Error(typeof data.detail==='string'?data.detail:data.detail?.reason||'Không thể xuất file')}const blob=await r.blob(),a=document.createElement('a'),u=URL.createObjectURL(blob);a.href=u;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);notice('Đã xuất '+filename)}catch(e){notice(e.message,true)}finally{setBusy(false)}}
+ function applyRoomSettings(announce=true){
+  const w=Number($('roomWidth').value),d=Number($('roomDepth').value),h=Number($('roomHeight').value);
+- if(w<1800||w>20000||d<1800||d>20000||h<2000||h>6000){
++ if(w<800||w>20000||d<800||d>20000||h<2000||h>6000){
+   $('roomOptions').open=true;
+-  notice('Nhập rộng và dài từ 1.800 đến 20.000 mm, cao từ 2.000 đến 6.000 mm.',true);
++  notice('Nhập rộng và dài từ 800 đến 20.000 mm, cao từ 2.000 đến 6.000 mm.',true);
+   return false;
+  }
+  const profile=$('accessProfile').value;
+  if(w!==scene.width_mm||d!==scene.depth_mm||h!==scene.height_mm||profile!==scene.access_profile){
+   rememberDrawing();
++  if(scene.footprint_mm)scene.footprint_mm=scene.footprint_mm.map(([x,y])=>[Math.round(x*w/scene.width_mm),Math.round(y*d/scene.depth_mm)]);
+   Object.assign(scene,{width_mm:w,depth_mm:d,height_mm:h,access_profile:profile});
+   renderAll();
+  }
+diff --git a/formacad/web/index.html b/formacad/web/index.html
+index e3a500d..f7d0611 100644
+--- a/formacad/web/index.html
++++ b/formacad/web/index.html
+@@ -134,8 +134,8 @@
+           <details id="roomOptions" class="work-disclosure" open>
+           <summary>Chỉnh kích thước, cửa và vật cản</summary>
+           <div class="inline-three">
+-            <div><label for="roomWidth">Rộng (mm)</label><input id="roomWidth" type="number" min="1800" step="100"/></div>
+-            <div><label for="roomDepth">Dài (mm)</label><input id="roomDepth" type="number" min="1800" step="100"/></div>
++            <div><label for="roomWidth">Rộng (mm)</label><input id="roomWidth" type="number" min="800" step="1"/></div>
++            <div><label for="roomDepth">Dài (mm)</label><input id="roomDepth" type="number" min="800" step="1"/></div>
+             <div><label for="roomHeight">Cao (mm)</label><input id="roomHeight" type="number" min="2000" step="100"/></div>
+           </div>
+           <label for="accessProfile">Bề rộng lối đi</label>

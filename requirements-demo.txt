@@ -1,0 +1,10 @@
+# Minimal dependencies for the RGB-D local demo (no training stack).
+-r backend/requirements.txt
+numpy==2.3.5
+scipy==1.16.3
+open3d==0.20.0
+opencv-python==5.0.0.93
+Pillow==12.0.0
+matplotlib==3.10.7
+jsonschema==4.25.1
+PyYAML==6.0.3
